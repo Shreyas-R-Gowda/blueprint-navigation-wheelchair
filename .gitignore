@@ -1,0 +1,19 @@
+venv/
+.env
+.env.local
+
+# Firebase / secrets
+firebase_key.json
+firebase-adminsdk*.json
+*firebase-adminsdk*.json
+id-project-*.json
+*.json
+
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.DS_Store
+uploads/
+esp32_firmware.ino
+.claude/
