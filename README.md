@@ -1,22 +1,35 @@
-# Blueprint Navigation Wheelchair
+# Blueprint Navigation System
 
-A smart indoor navigation prototype that converts a building blueprint into a navigable grid, detects rooms, plans an A* route, and sends movement commands to an ESP32-based wheelchair robot through Firebase Realtime Database.
+Blueprint Navigation System is a Flask-based indoor navigation prototype for a smart wheelchair robot. It takes a labeled floor-plan image, detects room names with OCR, converts the plan into a robot-safe occupancy grid, plans a route with A*, and publishes movement commands to an ESP32 wheelchair controller through Firebase Realtime Database.
 
-This project was developed collaboratively with my friend as part of a blueprint-based assistive navigation system. This repository includes the web dashboard, blueprint parsing logic, path planning, Firebase command queue, and ESP32 firmware used to run the robot prototype.
+This project was developed collaboratively with my friend as part of a blueprint-based assistive navigation system. This repository adds a GitHub-ready project description and setup guide while preserving the original implementation structure.
 
 ## Features
 
-- Upload a hospital or building blueprint image from the web interface
-- Detect room labels and estimate navigation targets from the floor plan
-- Convert blueprint walls and walkable areas into a grid map
-- Inflate obstacles based on wheelchair size and safety margin
-- Set the robot start position directly on the map
-- Generate shortest paths using A* pathfinding
-- Convert paths into robot movement commands
-- Send commands to Firebase for ESP32 execution
-- Support manual robot controls from the dashboard
-- Optional voice commands such as "go to lab" or "navigate to ICU"
-- ESP32 firmware variants with and without ultrasonic obstacle sensing
+- Upload JPG/PNG blueprint images through a web dashboard
+- Detect room labels, dimensions, and orientation markers with OCR
+- Convert floor plans into raw and inflated occupancy grids using OpenCV
+- Plan collision-aware routes with A* pathfinding
+- Convert planned paths into robot commands such as `F30`, `R90`, and `L45`
+- Send command queues to Firebase for ESP32 execution
+- Track command completion and robot pose in the UI
+- Support manual movement controls and browser voice destination commands
+- Include ESP32 firmware variants with and without ultrasonic obstacle detection
+- Include sample blueprint images and generated grid/path outputs for testing
+
+## System Architecture
+
+```text
+Blueprint image
+  -> OCR room and dimension parsing
+  -> OpenCV wall mask extraction
+  -> Raw occupancy grid
+  -> Safety-margin inflated grid
+  -> A* path planner
+  -> Motion command generation
+  -> Firebase command queue
+  -> ESP32 stepper-motor wheelchair
+```
 
 ## Tech Stack
 
@@ -35,21 +48,41 @@ This project was developed collaboratively with my friend as part of a blueprint
 
 ```text
 .
-├── app.py
-├── astar.py
-├── blueprint_parser.py
-├── firebase_queue.py
-├── grid_generator.py
-├── templates/
-│   └── index.html
-├── wheelchair_esp32/
-│   └── wheelchair_esp32.ino
-├── wheelchair_esp32_no_sensor/
-│   └── wheelchair_esp32_no_sensor.ino
-├── GUIDE.md
-├── TODO.md
-└── requirements.txt
+|-- app.py                              # Flask API and web server
+|-- blueprint_parser.py                 # OCR room, dimension, orientation parser
+|-- grid_generator.py                   # Wall extraction and occupancy grid generation
+|-- astar.py                            # A* planner and command conversion
+|-- firebase_queue.py                   # Firebase Realtime Database queue publisher
+|-- esp_log_receiver.py                 # UDP log receiver for ESP32 serial output
+|-- templates/index.html                # Browser dashboard
+|-- wheelchair_esp32/                   # Firmware with ultrasonic obstacle detection
+|-- wheelchair_esp32_no_sensor/         # Firmware without ultrasonic sensor
+|-- test_blueprint*.jpg                 # Sample blueprint inputs
+|-- grid_raw.jpg                        # Example raw grid output
+|-- grid_inflated.jpg                   # Example inflated grid output
+|-- path_result.jpg                     # Example path output
+|-- GUIDE.md                            # Detailed hardware and run guide
+|-- TODO.md                             # Working notes
+`-- requirements.txt                    # Python dependencies
 ```
+
+## Requirements
+
+### Software
+
+- Python 3.10+
+- `pip`
+- Chrome or Edge for browser voice commands
+- Arduino IDE with ESP32 board support for firmware uploads
+
+### Hardware
+
+- ESP32 DevKit
+- Two 28BYJ-48 stepper motors
+- Two ULN2003 motor drivers
+- Optional HC-SR04 ultrasonic sensor
+- External 5V supply for motors
+- Shared ground between ESP32 and motor power supply
 
 ## Getting Started
 
@@ -70,46 +103,99 @@ venv\Scripts\activate
 ### 2. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
+
+EasyOCR installs PyTorch-related dependencies, so the first install can take a while.
 
 ### 3. Configure Firebase
 
-Create a `.env` file in the project root:
+The server can be explored locally without Firebase credentials, but hardware command publishing and pose sync require Firebase Realtime Database.
+
+Create a `.env` or `.env.local` file in the project root:
 
 ```env
-FIREBASE_CREDENTIALS=path-to-your-firebase-admin-key.json
-FIREBASE_DATABASE_URL=https://your-project-default-rtdb.firebaseio.com
+FIREBASE_CREDENTIALS=path-to-service-account.json
+FIREBASE_DATABASE_URL=https://your-project-default-rtdb.region.firebasedatabase.app
 ```
 
-Keep Firebase credential files private. They are intentionally ignored by git.
+Service-account JSON files and `.env` files are ignored by git. Do not commit Firebase credentials or WiFi secrets.
 
-### 4. Run the Flask app
+### 4. Run the web app
 
 ```bash
 python app.py
 ```
 
-Open the dashboard at:
+Open:
 
 ```text
 http://localhost:5000
 ```
 
-## ESP32 Setup
+## Basic Workflow
 
-Use one of the firmware folders depending on the hardware configuration:
+1. Upload a blueprint image.
+2. Wait for room detection and grid generation.
+3. Set the robot pose by clicking the map.
+4. Select a detected room or use voice navigation.
+5. Watch the route, command queue, Firebase status, and robot pose update.
 
-- `wheelchair_esp32_no_sensor/` for the base robot movement prototype
-- `wheelchair_esp32/` for the version with HC-SR04 ultrasonic obstacle sensing
+## API Endpoints
 
-Install these Arduino libraries before flashing:
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/` | Web dashboard |
+| POST | `/upload` | Upload and parse a blueprint |
+| GET | `/is-free` | Check whether a grid cell is free |
+| POST | `/set-pose` | Set robot pose by grid row, column, and heading |
+| POST | `/navigate` | Plan a path to a room and publish commands |
+| GET | `/status` | Read current server, robot, grid, and queue state |
+| GET | `/get-command` | Poll the next local command |
+| POST | `/command-done` | Mark a command complete and advance pose |
+| GET | `/grid.png` | Render current grid overlay |
+| GET | `/path.png` | Render current path overlay |
+| GET | `/debug_grid.png` | Render simplified grid debug image |
+| GET | `/free-mask.png` | Render inflated free-space mask |
+| GET | `/raw-mask.png` | Render raw free-space mask |
+| GET | `/firebase-debug` | Inspect Firebase queue/status data |
+| POST | `/manual-move` | Queue or apply manual movement commands |
 
-- Firebase ESP Client by Mobizt
-- AccelStepper by Mike McCauley
+## ESP32 Firmware
 
-For detailed wiring, Firebase rules, and full run instructions, see [GUIDE.md](GUIDE.md).
+Two firmware builds are included:
+
+- `wheelchair_esp32/wheelchair_esp32.ino`: uses HC-SR04 obstacle detection
+- `wheelchair_esp32_no_sensor/wheelchair_esp32_no_sensor.ino`: simpler test build without obstacle sensing and with UDP logging
+
+Before flashing:
+
+1. Update WiFi SSID/password in the `.ino` file.
+2. Update Firebase API key and database URL if needed.
+3. Install Arduino libraries:
+   - Firebase ESP Client
+   - AccelStepper
+4. Select `ESP32 Dev Module` and the correct COM port in Arduino IDE.
+
+Default motor pins:
+
+| Motor | IN1 | IN2 | IN3 | IN4 |
+| --- | --- | --- | --- | --- |
+| Left | GPIO 13 | GPIO 12 | GPIO 14 | GPIO 27 |
+| Right | GPIO 26 | GPIO 23 | GPIO 25 | GPIO 32 |
+
+Run the wireless log receiver for the no-sensor firmware:
+
+```bash
+python esp_log_receiver.py
+```
+
+## Notes
+
+- [GUIDE.md](GUIDE.md) contains detailed wiring, calibration, Firebase structure, and troubleshooting steps.
+- The generated route respects the inflated grid when possible. If a route cannot be found, the backend can fall back to raw or doorway-opened grid planning and reports the fallback in the response.
+- Firebase is optional for local UI experimentation, but required for ESP32 queue execution.
 
 ## Collaboration Note
 
-This repository is based on a project I worked on with my friend. I added this GitHub-ready README and project description so the work can be presented clearly in my own repository while preserving the original project structure and implementation.
+This repository is based on a project I worked on with my friend. I added the README, project description, and GitHub presentation polish so the work can be shared clearly from my own GitHub repository.
